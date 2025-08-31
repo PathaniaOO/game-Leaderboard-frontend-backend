@@ -4,7 +4,8 @@ import React from 'react';
 
 function GameDropdown({ games, selectedGame, setSelectedGame }) {
     return (
-        <Listbox value={selectedGame} onChange={setSelectedGame}>
+        <Listbox value={selectedGame} onChange={(value) => setSelectedGame(Number(value))}>
+
             <div className="relative mt-1">
                 <ListboxButton className="relative w-full cursor-default rounded-lg border border-gray-300 bg-white py-2 pl-3 pr-10 text-left shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-500">
                     {selectedGame ? games.find(game => game.id === selectedGame).name : "Select a game"}

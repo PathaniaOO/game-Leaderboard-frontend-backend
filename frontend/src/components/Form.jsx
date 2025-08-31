@@ -18,7 +18,7 @@ function Form({ route, method }) {
         
         setLoading(true);
 
-     try {
+    try {
             const res = await api.post(route, {
                 username,
                 password,

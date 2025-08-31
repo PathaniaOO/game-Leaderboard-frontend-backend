@@ -60,10 +60,13 @@ class LeaderboardSerializer(serializers.ModelSerializer):
         
     def get_username(self, obj):
         if getattr(obj, 'player_name', None):
-            return obj.player_name
+            return obj.player_name   # guest
         elif obj.player:
-            return obj.player.username
+            return obj.player.username  # registered user
         return "Unknown Player"
+
+
+        
             
         
         

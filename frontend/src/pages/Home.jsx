@@ -1,7 +1,7 @@
-import { motion, AnimatePresence } from 'framer-motion';
-import { TrophyIcon } from '@heroicons/react/24/solid';
-import { useState, useEffect } from 'react';
-import api from '../api';
+import { useEffect, useState, useCallback } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { TrophyIcon } from "@heroicons/react/24/solid";
+import api from "../api";
 import { ACCESS_TOKEN } from "../constants";
 
 function Home() {
@@ -10,73 +10,84 @@ function Home() {
   const [leaderboard, setLeaderboard] = useState([]);
   const [yourScore, setYourScore] = useState(null);
   const [period, setPeriod] = useState("");
+  const [error, setError] = useState("");
 
   const isLoggedIn = !!localStorage.getItem(ACCESS_TOKEN);
-  const medalColors = ['text-yellow-500', 'text-gray-400', 'text-orange-500'];
-  const gameObj = games.find(game => game.id === parseInt(selectedGame));
+  const medalColors = ["text-yellow-500", "text-gray-400", "text-orange-500"];
+  const gameObj = games.find((game) => game.id === parseInt(selectedGame));
 
-  // Fetch games on mount
+// Shared fetchLeaderboard function
+const fetchLeaderboard = useCallback(async () => {
+  if (!isLoggedIn) return;
+
+  try {
+    const url = selectedGame
+      ? `leaderboard/${selectedGame}/`
+      : `leaderboard/`;  // global when no game is chosen
+
+    const response = await api.get(url, { params: { period } });
+    console.log("Leaderboard API response:", response.data);
+
+    // Handle both cases: wrapped object OR raw array
+    if (Array.isArray(response.data)) {
+      setLeaderboard(response.data);
+      setYourScore(null); // no your_score in this format
+    } else {
+      setLeaderboard(response.data.scores || []);
+      setYourScore(response.data.your_score || null);
+    }
+  } catch (err) {
+    console.error("Error fetching leaderboard:", err);
+    if (err.response?.status === 401) {
+      setError("Session expired. Please log in again.");
+    } else {
+      setError("Failed to load leaderboard.");
+    }
+  }
+}, [selectedGame, period, isLoggedIn]);
+
+
+  // Fetch public games list
   useEffect(() => {
     const fetchGames = async () => {
       try {
-        const response = await api.get('/apiapp/game/');
+        const response = await api.get("game/"); // public endpoint
         setGames(response.data);
       } catch (err) {
         console.error("Error fetching games:", err);
+        setError("Failed to load games.");
       }
     };
     fetchGames();
   }, []);
 
-  // Fetch leaderboard whenever selectedGame or period changes
+  // Fetch leaderboard whenever selectedGame/period/login changes
   useEffect(() => {
-    if (!selectedGame) return;
-    const fetchLeaderboard = async () => {
-      try {
-        const response = await api.get(`/apiapp/leaderboard/${selectedGame}/`, {
-          params: { period }
-        });
-        setLeaderboard(response.data.scores || []);
-        setYourScore(response.data.your_score || null);
-      } catch (err) {
-        console.error("Error fetching leaderboard:", err);
-      }
-    };
     fetchLeaderboard();
-  }, [selectedGame, period]);
+  }, [fetchLeaderboard]);
 
-  // Add points to user's score
+  // Add points
   const handleAddPoints = async (points) => {
-    if (!selectedGame) return;
+    if (!selectedGame || !isLoggedIn) return;
     try {
-      await api.patch("/apiapp/score/update/", {
+      await api.patch("score/update/", {
         increment: points,
-        game: selectedGame
+        game: selectedGame,
       });
-      // Refresh leaderboard and yourScore
-      const response = await api.get(`/apiapp/leaderboard/${selectedGame}/`, {
-        params: { period }
-      });
-      setLeaderboard(response.data.scores || []);
-      setYourScore(response.data.your_score || null);
+      fetchLeaderboard();
     } catch (err) {
       console.error(err);
     }
   };
 
-  // Reset user's score
+  // Reset score
   const handleResetScore = async () => {
-    if (!selectedGame) return;
+    if (!selectedGame || !isLoggedIn) return;
     try {
-      await api.delete("/apiapp/score/reset/", {
-        data: { game: selectedGame }
+      await api.delete("score/reset/", {
+        data: { game: selectedGame },
       });
-      // Refresh leaderboard
-      const response = await api.get(`/apiapp/leaderboard/${selectedGame}/`, {
-        params: { period }
-      });
-      setLeaderboard(response.data.scores || []);
-      setYourScore(response.data.your_score || null);
+      fetchLeaderboard();
     } catch (err) {
       console.error(err);
     }
@@ -85,16 +96,20 @@ function Home() {
   return (
     <div className="min-h-screen bg-gray-100 p-6">
       <div className="max-w-3xl mx-auto bg-white shadow-md rounded-lg p-6">
+        {error && <p className="text-red-500 mb-4">{error}</p>}
+
         {/* Game Selection */}
         <h2 className="text-2xl font-bold mb-4 text-indigo-600">Select a game</h2>
         <select
-          value={selectedGame || ''}
+          value={selectedGame || ""}
           onChange={(e) => setSelectedGame(e.target.value)}
           className="w-full p-2 border border-gray-300 rounded-md mb-6 focus:outline-none focus:ring-2 focus:ring-indigo-500"
         >
           <option value="">--Select a game--</option>
-          {games.map(game => (
-            <option key={game.id} value={game.id}>{game.name}</option>
+          {games.map((game) => (
+            <option key={game.id} value={game.id}>
+              {game.name}
+            </option>
           ))}
         </select>
 
@@ -115,90 +130,87 @@ function Home() {
           </div>
         )}
 
-        {/* Selected Game Info */}
+        {/* Selected Game Info & Leaderboard */}
         {selectedGame && (
           <AnimatePresence>
             <motion.div
               key={selectedGame}
-              className="mb-4 flex items-center gap-4"
+              className="mb-4"
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.4 }}
             >
-              <img
-                src={gameObj?.image || '/default_game.png'}
-                alt={gameObj?.name || "Game"}
-                className="w-16 h-16 rounded-md object-cover"
-              />
-              <h2 className="text-lg font-semibold text-gray-800">{gameObj?.name}</h2>
-            </motion.div>
-          </AnimatePresence>
-        )}
+              <div className="flex items-center gap-4 mb-4">
+                <img
+                  src={gameObj?.image || "/default_game.png"}
+                  alt={gameObj?.name || "Game"}
+                  className="w-16 h-16 rounded-md object-cover"
+                />
+                <h2 className="text-lg font-semibold text-gray-800">{gameObj?.name}</h2>
+              </div>
 
-        {/* Leaderboard */}
-        {selectedGame && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
-            <h3 className='text-xl font-semibold mb-3 text-gray-700'>Leaderboard</h3>
-            <ul className='space-y-2'>
-              {leaderboard.map((entry, index) => (
-                <motion.li
-                  key={entry.id || index}
+              {/* Leaderboard */}
+              {isLoggedIn && (
+                <motion.div
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.1 }}
-                  className='flex justify-between items-center p-2 bg-gray-50 rounded-md shadow-sm'
+                  transition={{ duration: 0.5 }}
                 >
-                  <span className='font-medium text-gray-600 flex items-center gap-1'>
-                    {entry.username || "Unknown Player"}
-                    {index < 3 && (
-                      <TrophyIcon
-                        className={`w-5 h-5 ${medalColors[index]} ${index === 0 ? "animate-pulse" : ""}`}
-                      />
-                    )}
-                  </span>
-                  <span className='text-blue-500 font-bold'>{entry.score}</span>
-                </motion.li>
-              ))}
-            </ul>
+                  <h3 className="text-xl font-semibold mb-3 text-gray-700">Leaderboard</h3>
+                  <ul className="space-y-2">
+                    {leaderboard.map((entry, index) => (
+                      <motion.li
+                        key={entry.id || index}
+                        initial={{ opacity: 0, y: 20 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: index * 0.1 }}
+                        className="flex justify-between items-center p-2 bg-gray-50 rounded-md shadow-sm"
+                      >
+                        <span className="font-medium text-gray-600 flex items-center gap-1">
+                          {entry.username || "Unknown Player"}
+                          {index < 3 && (
+                            <TrophyIcon
+                              className={`w-5 h-5 ${medalColors[index]} ${index === 0 ? "animate-pulse" : ""}`}
+                            />
+                          )}
+                        </span>
+                        <span className="text-blue-500 font-bold">{entry.score}</span>
+                      </motion.li>
+                    ))}
+                  </ul>
 
-            {/* Your Score */}
-            {yourScore && isLoggedIn && (
-              <motion.div
-                className="mt-6 p-4 bg-indigo-50 rounded-lg"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5 }}
-              >
-                <h4 className="text-lg font-semibold text-indigo-600 mb-2">Your Score</h4>
-                <p className="text-gray-700">
-                  <span className="font-bold">{yourScore.username || "You"}</span>: {yourScore.score}
-                </p>
-                <p className="text-sm text-gray-500">
-                  <span className="font-bold">Rank: {yourScore.rank}</span>
-                </p>
+                  {/* Your Score */}
+                  {yourScore && (
+                    <div className="mt-6 p-4 bg-indigo-50 rounded-lg">
+                      <h4 className="text-lg font-semibold text-indigo-600 mb-2">Your Score</h4>
+                      <p className="text-gray-700">
+                        <span className="font-bold">{yourScore.username || "You"}</span>: {yourScore.score}
+                      </p>
+                      <p className="text-sm text-gray-500">
+                        <span className="font-bold">Rank: {yourScore.rank}</span>
+                      </p>
 
-                <div className="mt-3 flex gap-2">
-                  <button
-                    onClick={() => handleAddPoints(10)}
-                    className="px-3 py-1 bg-indigo-600 text-white rounded-md hover:bg-indigo-700"
-                  >
-                    +10 Points
-                  </button>
-                  <button
-                    onClick={handleResetScore}
-                    className="px-3 py-1 bg-red-500 text-white rounded-md hover:bg-red-600"
-                  >
-                    Reset Score
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </motion.div>
+                      <div className="mt-3 flex gap-2">
+                        <button
+                          onClick={() => handleAddPoints(10)}
+                          className="px-3 py-1 bg-indigo-600 text-white rounded-md hover:bg-indigo-700"
+                        >
+                          +10 Points
+                        </button>
+                        <button
+                          onClick={handleResetScore}
+                          className="px-3 py-1 bg-red-500 text-white rounded-md hover:bg-red-600"
+                        >
+                          Reset Score
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </motion.div>
+          </AnimatePresence>
         )}
       </div>
     </div>

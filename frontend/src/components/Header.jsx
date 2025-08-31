@@ -8,16 +8,21 @@ function Header() {
     const isLoggedIn = !!localStorage.getItem(ACCESS_TOKEN);
 
     const handleLogout = async () => {
-        try{
-            const refresh=localStorage.getItem(REFRESH_TOKEN);
-            await api.post("/apiapp/logout/",{refresh});
-            localStorage.removeItem(ACCESS_TOKEN);
-            localStorage.removeItem(REFRESH_TOKEN);
-            navigate("/");
-        }catch(err){
-            console.error("Logout failed:",err);
+            try {
+        const refresh = localStorage.getItem(REFRESH_TOKEN);
+        if (refresh) {
+            await api.post("logout/", { refresh });
         }
-    };
+    } catch (err) {
+        console.error("Logout failed:", err);
+        // Even if server logout fails, clear tokens locally
+    } finally {
+        // Always clear tokens and redirect
+        localStorage.removeItem(ACCESS_TOKEN);
+        localStorage.removeItem(REFRESH_TOKEN);
+        navigate("/");
+    }
+};
     return (
     <motion.header 
     initial={{ y: -50, opacity: 0 }}
@@ -30,10 +35,10 @@ function Header() {
         <nav className="flex gap-4">
         {!isLoggedIn ? (
             <>
-            <Link to="login/" className="hover:underline hover:text-indigo-200 transition-colors duration-200">
+            <Link to="/login/" className="hover:underline hover:text-indigo-200 transition-colors duration-200">
                 Login
             </Link>
-            <Link to="register/" className="hover:underline hover:text-indigo-200 transition-colors duration-200">
+            <Link to="/register/" className="hover:underline hover:text-indigo-200 transition-colors duration-200">
                 Register
             </Link>
             </>
